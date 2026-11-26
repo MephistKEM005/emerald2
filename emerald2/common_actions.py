@@ -1,6 +1,7 @@
 import importlib.util
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -29,6 +30,7 @@ def copy_archetype_files(archetype, destination=None):
         raise ValueError("Select http or ui")
     source = Path(__file__).parent / "archetypes" / archetype
     destination = Path(destination or Path.cwd())
+    copied = []
     for template in sorted(source.rglob("*")):
         if not template.is_file():
             continue
@@ -41,6 +43,33 @@ def copy_archetype_files(archetype, destination=None):
         target.parent.mkdir(parents=True, exist_ok=True)
         with template.open("rb") as original, target.open("xb") as output:
             shutil.copyfileobj(original, output)
+        copied.append(relative)
+    return copied
+
+
+def start_project(archetype, setup=False):
+    project = Path.cwd()
+    copied = copy_archetype_files(archetype, project)
+    if not setup:
+        return
+
+    _run_project_tool(project, "pip", "install", "-r", "requirements.txt")
+    python_files = [str(path) for path in copied if path.suffix == ".py"]
+    if python_files:
+        _run_project_tool(
+            project, "ruff", "format", "--force-exclude", "--", *python_files
+        )
+        _run_project_tool(
+            project, "ruff", "check", "--fix", "--force-exclude", "--", *python_files
+        )
+
+
+def _run_project_tool(project, *args):
+    try:
+        subprocess.run([sys.executable, "-m", *args], cwd=project, check=True)
+    except subprocess.CalledProcessError as error:
+        operation = " ".join(args[:2])
+        raise ValueError(f"{operation} failed (exit {error.returncode})") from error
 
 
 def camel_to_snake_case(name):

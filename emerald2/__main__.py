@@ -8,7 +8,7 @@ from .client_generator.generators import (
     generate_models,
     generate_smokes,
 )
-from .common_actions import copy_archetype_files
+from .common_actions import start_project
 from .reporting.service import notify, publish
 
 
@@ -27,9 +27,12 @@ def main():
 
 @main.command()
 @click.option("-a", "--archetype", type=click.Choice(["http", "ui"]), required=True)
-def start(archetype):
+@click.option(
+    "--setup", is_flag=True, help="Install requirements and run Ruff on new files."
+)
+def start(archetype, setup):
     """Copy a test project scaffold into the current directory."""
-    _run(copy_archetype_files, archetype)
+    _run(start_project, archetype, setup)
 
 
 @main.command("api-clients")
