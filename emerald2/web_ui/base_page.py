@@ -25,6 +25,9 @@ class BasePage(
     environment = None
     host = ""
     locale = None
+    locator_to_open = None
+    locator_to_wait = None
+    locator_to_move_to = None
 
     def __init__(self, page=None, path="", *, locale=None):
         self._page = PageManager().get_page() if page is None else page

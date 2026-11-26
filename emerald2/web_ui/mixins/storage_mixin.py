@@ -25,3 +25,11 @@ class StorageMixin:
         self.page.context.add_cookies(
             [{"name": name_cookie, "value": value_cookie, "url": self.current_url}]
         )
+
+    def get_text_from_clipboard(self):
+        """Read text using the browser Clipboard API."""
+        return self.page.evaluate("() => navigator.clipboard.readText()")
+
+    def set_text_to_clipboard(self, text):
+        """Write text using the browser Clipboard API."""
+        self.page.evaluate("text => navigator.clipboard.writeText(text)", text)

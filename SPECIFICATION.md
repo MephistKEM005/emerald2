@@ -78,7 +78,8 @@ flowchart LR
 Для выбора локатора компонента используется `BasePage.locale`. Метод
 `BasePage.set_locale(locale)` задаёт значение по умолчанию, а
 `BasePage(page, locale=...)` — для одного экземпляра. Компоненты
-`BaseComponent`, `Button`, `Input`, `Text`, `Checkbox` и `Dropdown`
+`BaseComponent`, `Button`, `Input`, `Text`, `Checkbox`, `Dropdown`,
+`File`, `Iframe`, `Table`, `Link`, `Textarea` и `Radiobutton`
 принимают строку, Playwright Locator или словарь локаторов по локали.
 При отсутствии нужного ключа компонент сообщает в `ValueError` имя
 компонента, ожидаемую и доступные локали.
@@ -87,6 +88,25 @@ flowchart LR
 из косвенной параметризации pytest. Фикстура `page` устанавливает
 локаль на время теста. Локаль управляет выбором локатора; язык открытого
 приложения задаёт тестовый проект.
+
+`File.set_input_files(...)` загружает пути или данные файлов,
+`Iframe.content_frame()` и `frame_locator(selector)` возвращают
+Playwright FrameLocator. `Table.rows()` и `cells()` возвращают
+локаторы внутри таблицы. `Textarea` поддерживает операции ввода, а
+`Radiobutton.check()` выбирает радиокнопку. `Link.click()` может
+вернуть объект страницы назначения. Его конструктор должен принимать
+`page` и `locale`, а дополнительные аргументы задаются через
+`param_to_init_page`.
+
+`switch_browser_tab(index=None)` выбирает вкладку по индексу либо
+первую другую вкладку и обновляет страницу объекта и PageManager.
+`open_page_by_locator(...)` кликает по элементу либо прокручивает до
+указанного элемента, затем ждёт видимости настроенных локаторов.
+`wait_url_changes(expected, timeout)` возвращает булев результат
+ожидания целевого URL. `drag_and_drop(...)` перемещает элемент на
+смещение или на `target`. Параметр `wait_for_load=False` отключает
+ожидание networkidle. Работа с буфером обмена требует защищённого
+источника и разрешений браузерного контекста.
 
 ### 3.2. Каркас тестового проекта HTTP
 

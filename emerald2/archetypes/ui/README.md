@@ -59,3 +59,21 @@ def test_example(page, locale): ...
 The locale selects component locators. Configure the website language in
 your project separately, for example through the URL, cookies, or the
 application's language switch.
+
+The component catalog also includes `File` for uploading files, `Iframe`
+for locating elements inside a frame, `Table` for rows and cells, and
+`Link`, `Textarea`, and `Radiobutton`. All accept the same locale mappings.
+
+Use `open_page_by_locator()` to click and wait for readiness elements.
+`switch_browser_tab()` selects the first other open tab, or pass a zero-based
+tab index. It also updates the active page used for new Page Objects.
+Build a new Page Object in the selected tab if a previous component
+stores a Playwright Locator created in another tab.
+`wait_url_changes(expected)` returns whether the URL reached the expected
+value. Use `drag_and_drop(..., target=...)` for a destination element or
+supply `x` and `y` offsets.
+
+Read and write clipboard text with `get_text_from_clipboard()` and
+`set_text_to_clipboard(text)`. Grant the Playwright context
+`clipboard-read` and `clipboard-write` permissions for the tested origin.
+Use HTTPS or localhost for the browser Clipboard API.
