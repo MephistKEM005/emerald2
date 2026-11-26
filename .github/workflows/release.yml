@@ -4,6 +4,12 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -11,8 +17,12 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -26,7 +36,7 @@ jobs:
           python -m venv "$RUNNER_TEMP/emerald2-installed"
           source "$RUNNER_TEMP/emerald2-installed/bin/activate"
           python -m pip install dist/*.whl
-          test "v$(python -c 'from importlib.metadata import version; print(version("emerald2"))')" = "$GITHUB_REF_NAME"
+          test "v$(python -c 'from importlib.metadata import version; print(version("emerald2"))')" = "$RELEASE_TAG"
           (cd "$RUNNER_TEMP" && python -m pytest -q "$GITHUB_WORKSPACE/tests" --import-mode=importlib)
           python -m playwright install --with-deps chromium
           for archetype in http ui; do
@@ -42,4 +52,4 @@ jobs:
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/*.whl --verify-tag --generate-notes
+        run: gh release create "$RELEASE_TAG" dist/*.whl --verify-tag --generate-notes
