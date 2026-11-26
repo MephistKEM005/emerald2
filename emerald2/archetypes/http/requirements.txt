@@ -1,0 +1,1 @@
+emerald2 @ https://github.com/MephistKEM005/emerald2/releases/download/v0.1.0/emerald2-0.1.0-py3-none-any.whl

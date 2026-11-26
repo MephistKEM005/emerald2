@@ -1,0 +1,109 @@
+name: Tests
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  PYTEST_WORKERS: ${{ vars.PYTEST_WORKERS || '2' }}
+  ARTIFACT_NAME: allure-results-${{ github.run_attempt }}
+
+jobs:
+  test:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    outputs:
+      pytest_exit: ${{ steps.pytest.outputs.exit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - name: Run tests against test
+        id: pytest
+        env:
+          TEST_API_USERNAME: ${{ secrets.TEST_API_USERNAME }}
+          TEST_API_PASSWORD: ${{ secrets.TEST_API_PASSWORD }}
+        run: |
+          set +e
+          python -m pytest --environment test -n "$PYTEST_WORKERS" --alluredir allure-results
+          code=$?
+          echo "exit=$code" >> "$GITHUB_OUTPUT"
+          exit "$code"
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && steps.pytest.outputs.exit != '' }}
+        continue-on-error: true
+        with:
+          name: ${{ env.ARTIFACT_NAME }}
+          path: allure-results/
+          if-no-files-found: warn
+
+  publish:
+    needs: test
+    if: ${{ always() && needs.test.outputs.pytest_exit != '' && vars.ALLURE_SERVER_URL != '' }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    concurrency:
+      group: allure-${{ vars.ALLURE_PROJECT_ID }}
+      cancel-in-progress: false
+    outputs:
+      report_url: ${{ steps.publish.outputs.report_url }}
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        id: download
+        continue-on-error: true
+        with:
+          name: ${{ env.ARTIFACT_NAME }}
+          path: allure-results
+      - if: steps.download.outcome == 'success'
+        run: python -m pip install 'https://github.com/MephistKEM005/emerald2/releases/download/v0.1.0/emerald2-0.1.0-py3-none-any.whl'
+      - name: Publish report
+        id: publish
+        if: steps.download.outcome == 'success'
+        env:
+          ALLURE_SERVER_URL: ${{ vars.ALLURE_SERVER_URL }}
+          ALLURE_PROJECT_ID: ${{ vars.ALLURE_PROJECT_ID }}
+          ALLURE_USERNAME: ${{ secrets.ALLURE_USERNAME }}
+          ALLURE_PASSWORD: ${{ secrets.ALLURE_PASSWORD }}
+        run: |
+          if url=$(emerald2 report publish --results-dir allure-results); then
+            printf 'report_url=%s\n' "$url" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Allure publication failed"
+          fi
+
+  notify:
+    needs: [test, publish]
+    if: ${{ always() && needs.test.outputs.pytest_exit != '' }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: ${{ env.ARTIFACT_NAME }}
+          path: allure-results
+      - run: python -m pip install 'https://github.com/MephistKEM005/emerald2/releases/download/v0.1.0/emerald2-0.1.0-py3-none-any.whl'
+      - name: Send Telegram notification
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          EMERALD2_PR_NUMBER: ${{ github.event.pull_request.number }}
+          PYTEST_EXIT: ${{ needs.test.outputs.pytest_exit }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REPORT_URL: ${{ needs.publish.outputs.report_url }}
+        run: |
+          emerald2 report notify --results-dir allure-results --pytest-exit-code "$PYTEST_EXIT" \
+            --environment test --run-url "$RUN_URL" --report-url "$REPORT_URL" \
+            || echo "::warning::Telegram notification failed"

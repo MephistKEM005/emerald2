@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "emerald2"
+version = "0.1.0"
+description = "A pytest framework for HTTP and browser test projects"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "click", "requests", "pytest", "pytest-xdist", "allure-pytest",
+    "playwright", "Pillow", "pydantic>=2,<3", "jsonschema",
+    "datamodel-code-generator[http]", "python-dotenv", "ruff",
+    "SQLAlchemy>=2,<3", "psycopg2-binary", "pymongo",
+]
+
+[project.scripts]
+emerald2 = "emerald2.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["emerald2*"]
+namespaces = false
+
+[tool.setuptools.package-data]
+emerald2 = ["archetypes/**/*", "archetypes/**/.gitignore", "archetypes/**/.env.example", "archetypes/**/.github/workflows/*.yml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+extend-exclude = ["emerald2/archetypes"]

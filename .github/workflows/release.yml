@@ -1,0 +1,45 @@
+name: Build and publish wheel
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build wheel
+        run: |
+          python -m pip install build
+          python -m build --wheel
+      - name: Verify wheel and both scaffolds
+        shell: bash
+        run: |
+          python -m venv "$RUNNER_TEMP/emerald2-installed"
+          source "$RUNNER_TEMP/emerald2-installed/bin/activate"
+          python -m pip install dist/*.whl
+          test "v$(python -c 'from importlib.metadata import version; print(version("emerald2"))')" = "$GITHUB_REF_NAME"
+          (cd "$RUNNER_TEMP" && python -m pytest -q "$GITHUB_WORKSPACE/tests" --import-mode=importlib)
+          python -m playwright install --with-deps chromium
+          for archetype in http ui; do
+            directory="$RUNNER_TEMP/emerald2-check-$archetype"
+            mkdir "$directory"
+            (
+              cd "$directory"
+              emerald2 start -a "$archetype"
+              test -f .env.example && test -f .github/workflows/tests.yml
+              python -m pytest -n 2 --alluredir allure-results
+            )
+          done
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/*.whl --verify-tag --generate-notes
