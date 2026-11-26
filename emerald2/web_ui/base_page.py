@@ -1,17 +1,36 @@
-from urllib.parse import urlsplit
-
+from .mixins import (
+    InteractionMixin,
+    MockMixin,
+    NavigationMixin,
+    QueryMixin,
+    ScreenshotMixin,
+    StorageMixin,
+    WaitMixin,
+)
 from .page_manager import PageManager
+from .settings import DEFAULT_WAIT
 
-DEFAULT_WAIT = 10_000
+__all__ = ["DEFAULT_WAIT", "BasePage"]
 
 
-class BasePage:
+class BasePage(
+    NavigationMixin,
+    WaitMixin,
+    InteractionMixin,
+    QueryMixin,
+    StorageMixin,
+    ScreenshotMixin,
+    MockMixin,
+):
     environment = None
     host = ""
+    locale = None
 
-    def __init__(self, page=None, path=""):
+    def __init__(self, page=None, path="", *, locale=None):
         self._page = PageManager().get_page() if page is None else page
         self.path = path
+        if locale is not None:
+            self.locale = locale
 
     @classmethod
     def set_env(cls, env):
@@ -20,6 +39,11 @@ class BasePage:
     @classmethod
     def set_host(cls, host):
         cls.host = host
+
+    @classmethod
+    def set_locale(cls, locale):
+        """Set the default UI locale for pages without an instance override."""
+        cls.locale = locale
 
     @property
     def page(self):
@@ -32,47 +56,3 @@ class BasePage:
     def _ensure_locator(self, locator, first=False):
         resolved = self.page.locator(locator) if isinstance(locator, str) else locator
         return resolved.first if first else resolved
-
-    def open_page_by_url(self, url=None):
-        if url is None:
-            if not self.host:
-                raise ValueError("Set the base page host first")
-            url = self.host.rstrip("/") + (
-                "/" + self.path.lstrip("/") if self.path else ""
-            )
-        parsed = urlsplit(url)
-        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-            raise ValueError("Expected an absolute HTTP(S) URL")
-        self.page.goto(url)
-        return self
-
-    def refresh_page(self, timeout=DEFAULT_WAIT):
-        self.page.reload(wait_until="domcontentloaded", timeout=timeout)
-        return self
-
-    def return_to_previous_page(self):
-        self.page.go_back()
-        return self
-
-    def find_element(self, locator):
-        return self._ensure_locator(locator, first=True)
-
-    def find_all_elements(self, locator):
-        return self._ensure_locator(locator).all()
-
-    def wait_element_to_be_visible(self, locator, timeout=DEFAULT_WAIT):
-        element = self.find_element(locator)
-        element.wait_for(state="visible", timeout=timeout)
-        return element
-
-    def wait_element_to_disappear(self, locator, timeout=DEFAULT_WAIT):
-        self.find_element(locator).wait_for(state="hidden", timeout=timeout)
-        return self
-
-    def find_element_and_click(self, locator, timeout=DEFAULT_WAIT):
-        self.find_element(locator).click(timeout=timeout)
-        return self
-
-    def find_element_and_send_keys(self, locator, data):
-        self.find_element(locator).fill(data)
-        return self

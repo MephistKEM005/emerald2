@@ -15,3 +15,23 @@ Open downloaded results with `allure serve allure-results`.
 
 Install Chromium first with `python -m playwright install chromium`.
 Use `--with-deps` as well on Ubuntu if browser system libraries are missing.
+
+## Localized components
+
+`BasePage` composes navigation, query, wait, interaction, storage,
+screenshot and mock mixins. Existing page methods remain available.
+`Button`, `Input`, `Text`, `Checkbox` and `Dropdown` accept a selector,
+a Playwright locator, or a mapping from locale to selector or locator.
+
+The browser page fixture sets the UI context locale from `DEFAULT_LOCALE`
+in `config.py`. Override it per test using indirect pytest parametrization:
+
+```python
+@pytest.mark.parametrize("locale", ["en", "ru"], indirect=True)
+def test_example(page, locale):
+    ...
+```
+
+The locale selects component locators. Configure the website language in
+your project separately, for example through the URL, cookies, or the
+application's language switch.

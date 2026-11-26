@@ -51,7 +51,7 @@ flowchart LR
 
 `framework/page_objects/pages/` содержит пример Page Object. `tests/` содержит пример UI-теста и место для эталонов. `config.py` сопоставляет `test` и `preprod` с базовым URL. Фикстура выбирает стенд, запускает браузер на сессию worker и создаёт новый browser context и страницу на каждый тест. В teardown прикладывается скриншот ошибки и в любом случае закрывается контекст. Ошибка вложения не должна затереть ошибку теста.
 
-`BasePage(page, path='')` хранит текущую страницу. Совместимый конструктор без `page` берёт её из менеджера страницы, инициализированного фикстурой. Менеджер очищается при закрытии страницы. Предоставляются `open_page_by_url`, `refresh_page`, `return_to_previous_page`, `find_element`, `find_all_elements`, `wait_element_to_be_visible`, `wait_element_to_disappear`, `find_element_and_click` и `find_element_and_send_keys`. Строковый локатор преобразуется через `page.locator()`, готовый `Locator` используется напрямую. Ожидание делегируется Playwright, таймауты у браузерных методов — в миллисекундах. Методы цепочек возвращают страницу. Относительный путь открывается на выбранном стенде, явный абсолютный URL передаётся Playwright. В базовый слой входят скриншоты страницы и элементов для сравнения. CI использует headless Chromium, без компонентной модели, видео и trace в первой версии.
+`BasePage(page, path='')` хранит текущую страницу. Совместимый конструктор без `page` берёт её из менеджера страницы, инициализированного фикстурой. Менеджер очищается при закрытии страницы. Предоставляются `open_page_by_url`, `refresh_page`, `return_to_previous_page`, `find_element`, `find_all_elements`, `wait_element_to_be_visible`, `wait_element_to_disappear`, `find_element_and_click` и `find_element_and_send_keys`. Строковый локатор преобразуется через `page.locator()`, готовый `Locator` используется напрямую. Ожидание делегируется Playwright, таймауты у браузерных методов — в миллисекундах. Методы цепочек возвращают страницу. Относительный путь открывается на выбранном стенде, явный абсолютный URL передаётся Playwright. В базовый слой входят скриншоты страницы и элементов для сравнения. CI использует headless Chromium, без видео и trace.
 
 | Метод BasePage | Сигнатура и результат |
 | --- | --- |
@@ -63,6 +63,26 @@ flowchart LR
 | Действия | `find_element_and_click(locator, timeout=DEFAULT_WAIT)` вызывает click на первом; `find_element_and_send_keys(locator, data)` вызывает fill; оба возвращают `self` |
 
 Селектор передаётся строкой или Playwright Locator. Для новых проектов задать настраиваемый `DEFAULT_WAIT`, стартовое значение 10 000 мс. Использовать один менеджер страницы на поток. Контекст UI закрывается после снимка упавшего теста. Для визуального сравнения можно получить кадр через `page.screenshot(path=...)` или `locator.screenshot(path=...)` и передать пути через `Screenshot`.
+
+#### Компоненты, миксины и локаль
+
+`BasePage` объединяет `NavigationMixin`, `WaitMixin`, `InteractionMixin`,
+`QueryMixin`, `StorageMixin`, `ScreenshotMixin` и `MockMixin`.
+Миксины работают с одной страницей Playwright. Существующие методы
+`BasePage` доступны через те же публичные вызовы.
+
+Для выбора локатора компонента используется `BasePage.locale`. Метод
+`BasePage.set_locale(locale)` задаёт значение по умолчанию, а
+`BasePage(page, locale=...)` — для одного экземпляра. Компоненты
+`BaseComponent`, `Button`, `Input`, `Text`, `Checkbox` и `Dropdown`
+принимают строку, Playwright Locator или словарь локаторов по локали.
+При отсутствии нужного ключа компонент сообщает в `ValueError` имя
+компонента, ожидаемую и доступные локали.
+
+Фикстура `locale` UI-каркаса берёт значение из `DEFAULT_LOCALE` либо
+из косвенной параметризации pytest. Фикстура `page` устанавливает
+локаль на время теста. Локаль управляет выбором локатора; язык открытого
+приложения задаёт тестовый проект.
 
 ### 3.2. Каркас тестового проекта HTTP
 

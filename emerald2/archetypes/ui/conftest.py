@@ -26,12 +26,18 @@ def host(environment):
 
 
 @pytest.fixture
-def page(browser, request, environment):
+def locale(request):
+    return getattr(request, "param", config.DEFAULT_LOCALE)
+
+
+@pytest.fixture
+def page(browser, request, environment, locale, monkeypatch):
     context = browser.new_context()
     try:
         page = context.new_page()
         BasePage.set_env(environment)
         BasePage.set_host(config.BASE_URLS.get(environment, ""))
+        monkeypatch.setattr(BasePage, "locale", locale)
         PageManager().set_page(page)
         try:
             yield page
