@@ -10,7 +10,9 @@ python -m pip install -r requirements.txt
 
 On PowerShell, activate with `.\.venv\Scripts\Activate.ps1`.
 If the scaffold was created with `start --setup` in the active virtual
-environment, the requirements have already been installed.
+environment, the requirements have already been installed. The scaffold pins
+the public wheel resolved at creation time. Update the wheel URL in
+`requirements.txt` and the reporting jobs together when upgrading.
 
 ## Run tests and view reports
 

@@ -12,28 +12,26 @@ source .venv/bin/activate
 ```
 
 On PowerShell, use `py -3 -m venv .venv` and `.\.venv\Scripts\Activate.ps1`.
-To try `--setup` from this branch, first build a wheel from this checkout.
-From the test project, install that wheel in the active environment and put
-its absolute path in the project's `requirements.txt`. The released
-`v0.1.0` wheel supports plain `start` but does not contain `--setup`.
+Install the public release wheel, then generate an HTTP or UI project:
 
 ```bash
-python -m pip install /path/to/dist/emerald2-0.1.0-py3-none-any.whl
-printf '%s\n' /path/to/dist/emerald2-0.1.0-py3-none-any.whl > requirements.txt
+python -m pip install https://github.com/MephistKEM005/emerald2/releases/download/v0.2.0/emerald2-0.2.0-py3-none-any.whl
 emerald2 start -a http --setup  # or: emerald2 start -a ui --setup
 ```
 
-For ordinary use with a released version supporting `--setup`, install the
-public release wheel, then run the same `emerald2 start` command. When no
-`requirements.txt` exists, the template supplies one.
+When creating a new project, `start` resolves the latest stable GitHub Release
+and pins its exact wheel URL in `requirements.txt` and the reporting jobs.
+A later release does not change an existing project's pin. An existing official
+wheel pin is reused when generating a missing workflow. For an offline scaffold,
+supply a previously pinned official wheel URL in `requirements.txt` first.
 
 `start` copies missing scaffold files. With `--setup`, it then installs the
 project's `requirements.txt` using the Python that runs `emerald2` and applies
 Ruff formatting and safe fixes to newly copied Python files. It uses the
 project's `ruff.toml`, preserving an existing one. An existing
 `requirements.txt` is kept and used as-is, including its wheel pin.
-For a development checkout, update that pin before using setup if you need
-to keep the development build installed. No Git hooks are installed.
+To test a local development wheel, supply your own `requirements.txt`
+with the local wheel path before running setup. No Git hooks are installed.
 
 ## Run tests and view reports
 

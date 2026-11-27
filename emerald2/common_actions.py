@@ -5,6 +5,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .releases import latest_wheel_url, pinned_wheel_url
+
+WHEEL_PLACEHOLDER = "@EMERALD2_WHEEL_URL@"
+WHEEL_TEMPLATES = (Path("requirements.txt"), Path(".github/workflows/tests.yml"))
+
 
 def find_and_import_config():
     path = Path.cwd() / "config.py"
@@ -30,6 +35,16 @@ def copy_archetype_files(archetype, destination=None):
         raise ValueError("Select http or ui")
     source = Path(__file__).parent / "archetypes" / archetype
     destination = Path(destination or Path.cwd())
+    wheel_url = None
+    if any(
+        not (destination / path).exists() and not (destination / path).is_symlink()
+        for path in WHEEL_TEMPLATES
+    ):
+        requirements = destination / "requirements.txt"
+        if requirements.is_file():
+            wheel_url = pinned_wheel_url(requirements.read_text(encoding="utf-8"))
+        wheel_url = wheel_url or latest_wheel_url()
+
     copied = []
     for template in sorted(source.rglob("*")):
         if not template.is_file():
@@ -41,8 +56,15 @@ def copy_archetype_files(archetype, destination=None):
         if target.exists() or target.is_symlink():
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
-        with template.open("rb") as original, target.open("xb") as output:
-            shutil.copyfileobj(original, output)
+        if relative in WHEEL_TEMPLATES:
+            content = template.read_text(encoding="utf-8").replace(
+                WHEEL_PLACEHOLDER, wheel_url
+            )
+            with target.open("x", encoding="utf-8") as output:
+                output.write(content)
+        else:
+            with template.open("rb") as original, target.open("xb") as output:
+                shutil.copyfileobj(original, output)
         copied.append(relative)
     return copied
 

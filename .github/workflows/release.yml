@@ -44,7 +44,9 @@ jobs:
             mkdir "$directory"
             (
               cd "$directory"
-              emerald2 start -a "$archetype"
+              candidate=$(find "$GITHUB_WORKSPACE/dist" -name '*.whl' -print -quit)
+              printf '%s\n' "$candidate" > requirements.txt
+              emerald2 start -a "$archetype" --setup
               test -f .env.example && test -f .github/workflows/tests.yml
               python -m pytest -n 2 --alluredir allure-results
             )
@@ -52,4 +54,4 @@ jobs:
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$RELEASE_TAG" dist/*.whl --verify-tag --generate-notes
+        run: gh release create "$RELEASE_TAG" dist/*.whl --verify-tag --generate-notes --latest
