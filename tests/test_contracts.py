@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 import requests
+from jsonschema import ValidationError
 from PIL import Image
 from pydantic import BaseModel, Field
 from sqlalchemy import Column, Integer, String, Table, select
@@ -11,7 +12,10 @@ from sqlalchemy.exc import IntegrityError
 
 from emerald2.client_generator import gen_logic
 from emerald2.common_actions import copy_archetype_files
-from emerald2.common_checkers.api_checkers import check_value_in_response
+from emerald2.common_checkers.api_checkers import (
+    check_json_schema,
+    check_value_in_response,
+)
 from emerald2.common_checkers.screenshot_checker import ScreenshotCheckers
 from emerald2.common_checkers.soft_assert import SoftAssert
 from emerald2.common_helpers.secrets import get_setting
@@ -52,6 +56,9 @@ def test_http_transport(monkeypatch):
     assert json.loads(request.body) == {"itemId": 2}
     assert request_details(request)["headers"]["Authorization"] == "***"
     assert options["verify"] is False and options["timeout"] == 10
+
+    client.request("GET", "/items/{id}", path_params={"id": "a/b"})
+    assert sent[-1][0].url == "https://example.test/items/a%2Fb"
 
     client.post(
         "/upload",
@@ -120,23 +127,40 @@ def test_archetypes_preserve_existing_files(tmp_path):
 
 def test_generated_contract(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
+    item_schema = {"$ref": "#/components/schemas/Item"}
+
+    def json_content(schema):
+        return {"content": {"application/json; v=1.0": {"schema": schema}}}
+
     document = {
         "info": {"title": "Catalog"},
         "paths": {
+            "/items": {
+                "get": {
+                    "tags": ["Items"],
+                    "parameters": [{"in": "query", "name": "limit"}],
+                    "responses": {
+                        "200": json_content(
+                            {"type": "array", "items": item_schema, "minItems": 1}
+                        )
+                    },
+                },
+                "post": {
+                    "tags": ["Items"],
+                    "requestBody": json_content(item_schema),
+                    "responses": {"200": json_content(item_schema)},
+                },
+            },
             "/items/{id}": {
                 "get": {
                     "tags": ["Items"],
-                    "responses": {
-                        "200": {
-                            "content": {
-                                "application/json": {
-                                    "schema": {"$ref": "#/components/schemas/Item"}
-                                }
-                            }
-                        }
-                    },
-                }
-            }
+                    "responses": {"200": json_content(item_schema)},
+                },
+                "delete": {
+                    "tags": ["Items"],
+                    "responses": {"200": {"description": "Success"}},
+                },
+            },
         },
     }
     gen_logic.generate_api_client(document)
@@ -151,8 +175,21 @@ def test_generated_contract(tmp_path, monkeypatch):
     handlers = importlib.import_module(
         "framework.data.entities.system_entities.handlers_info.catalog_handlers_info"
     )
-    assert hasattr(generated.CatalogApiClient, "get_items_id")
+    client = generated.CatalogApiClient("https://example.test")
+    expected = ("get", "/items/{id}", {"headers": {}, "path_params": {"id": 1}})
+    monkeypatch.setattr(client, "request", lambda *args, **kwargs: (*args, kwargs))
+    assert client.get_items_id(headers={}, path_params={"id": 1}) == expected
     assert handlers.get_items_id.response_model_200.__name__ == "Item"
+    assert handlers.post_items.response_model_200 is handlers.post_items.request_model
+    assert handlers.post_items.query_params == {}
+    assert handlers.get_items.query_params == {"limit": False}
+    assert handlers.get_items.request_model is None
+    assert handlers.delete_items_id.response_model_200 is None
+    array_schema = handlers.get_items.response_model_200
+    check_json_schema([{"id": 1}], array_schema)
+    for bad_response in ({"id": 1}, [{"id": "bad"}], []):
+        with pytest.raises(ValidationError):
+            check_json_schema(bad_response, array_schema)
     smoke = Path("tests/items/test_get_items_id.py")
     assert "pytest.mark.skip" in smoke.read_text()
     smoke.write_text("# Keep this test")

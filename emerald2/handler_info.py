@@ -11,7 +11,7 @@ def _response_property(code):
 @dataclass
 class HandlerInfo:
     path: str
-    response_models: dict[int, type | None] = field(default_factory=dict)
+    response_models: dict[int, type | dict | None] = field(default_factory=dict)
     request_model: type | None = None
     query_params: dict[str, bool] | None = None
 
