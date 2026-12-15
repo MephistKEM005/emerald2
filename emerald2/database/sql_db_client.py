@@ -1,7 +1,6 @@
 import json
 
 from sqlalchemy import MetaData, create_engine, select
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
 
 
@@ -45,19 +44,15 @@ class SqlDBClient:
         return self.db_manager.SessionLocal
 
     def _select(self, statement, columns, decode=False):
-        factory = self._session_factory()
-        try:
-            with factory.begin() as session:
-                return [
-                    {
-                        column.name: _decode(value) if decode else value
-                        for column, value in zip(columns, row)
-                        if value is not None
-                    }
-                    for row in session.execute(statement)
-                ]
-        except SQLAlchemyError:
-            return []
+        with self._session_factory().begin() as session:
+            return [
+                {
+                    column.name: _decode(value) if decode else value
+                    for column, value in zip(columns, row)
+                    if value is not None
+                }
+                for row in session.execute(statement)
+            ]
 
     def select_rows_from_table(self, table, condition):
         return self._select(select(table).where(condition), table.columns, decode=True)

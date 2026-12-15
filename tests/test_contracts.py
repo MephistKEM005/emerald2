@@ -7,8 +7,8 @@ import requests
 from jsonschema import ValidationError
 from PIL import Image
 from pydantic import BaseModel, Field
-from sqlalchemy import Column, Integer, String, Table, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import Column, Integer, String, Table, event, select
+from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
 
 from emerald2.client_generator import gen_logic
 from emerald2.common_actions import copy_archetype_files
@@ -106,6 +106,80 @@ def test_sql_transaction_and_shape(tmp_path):
     with client.db_manager.engine.connect() as connection:
         assert connection.execute(select(items)).all() == []
     client.db_manager.close()
+
+
+def test_sql_select_distinguishes_empty_results_from_errors():
+    client = SqlDBClient("sqlite:///:memory:")
+    items = Table(
+        "items",
+        client.metadata,
+        Column("id", Integer, primary_key=True),
+        Column("data", String),
+    )
+    details = Table("details", client.metadata, Column("item_id", Integer))
+    condition = items.c.id == 1
+
+    def select_joined_data():
+        return client.select_with_join(
+            items, details, (items.c.id, details.c.item_id), [items.c.data]
+        )
+
+    with pytest.raises(RuntimeError, match=r"Call db_manager\.connect\(\)"):
+        client.select_rows_from_table(items, condition)
+    with pytest.raises(RuntimeError, match=r"Call db_manager\.connect\(\)"):
+        select_joined_data()
+
+    client.db_manager.connect()
+    try:
+        items.create(client.db_manager.engine)
+        client.insert_new_row(items, id=1, data=None)
+        assert client.select_rows_from_table(items, items.c.id == 2) == []
+
+        with pytest.raises(OperationalError):
+            select_joined_data()
+        details.create(client.db_manager.engine)
+        assert select_joined_data() == []
+        client.insert_new_row(details, item_id=1)
+        assert select_joined_data() == [{}]
+
+        items.drop(client.db_manager.engine)
+        with pytest.raises(OperationalError):
+            client.select_rows_from_table(items, condition)
+        items.create(client.db_manager.engine)
+        assert client.select_rows_from_table(items, condition) == []
+    finally:
+        client.db_manager.close()
+
+
+@pytest.mark.parametrize("phase", ["fetch", "commit"])
+def test_sql_select_propagates_late_errors(phase):
+    client = SqlDBClient("sqlite:///:memory:")
+    items = Table("items", client.metadata, Column("id", Integer, primary_key=True))
+    failure = SQLAlchemyError(f"simulated {phase} error")
+
+    def fail_after_first_row(state):
+        rows = state.invoke_statement()
+        yield next(rows)
+        raise failure
+
+    def fail_before_commit(session):
+        raise failure
+
+    client.db_manager.connect()
+    try:
+        items.create(client.db_manager.engine)
+        client.insert_new_row(items, id=1)
+        factory = client.db_manager.SessionLocal
+        if phase == "fetch":
+            event.listen(factory, "do_orm_execute", fail_after_first_row, retval=True)
+        else:
+            event.listen(factory, "before_commit", fail_before_commit)
+
+        with pytest.raises(SQLAlchemyError) as exc_info:
+            client.select_rows_from_table(items, items.c.id == 1)
+        assert exc_info.value is failure
+    finally:
+        client.db_manager.close()
 
 
 def test_archetypes_preserve_existing_files(tmp_path):
