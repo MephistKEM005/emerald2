@@ -1,6 +1,8 @@
 import json
+import re
 import sys
 from threading import local
+from urllib.parse import quote
 
 import requests
 from pydantic import BaseModel
@@ -86,7 +88,15 @@ class BaseHttpApiClient:
         timeout=10,
         files=None,
         use_guest_session=False,
+        *,
+        path_params=None,
     ):
+        if path_params is not None:
+            uri = re.sub(
+                r"\{([^{}]+)\}",
+                lambda field: quote(str(path_params[field[1]]), safe=""),
+                uri,
+            )
         session = self.guest_session if use_guest_session else self.session
         url = f"{self.base_url.rstrip('/')}/{uri.lstrip('/')}"
         request_headers = headers

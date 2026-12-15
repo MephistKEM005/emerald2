@@ -10,7 +10,6 @@ FIXTURES = Path("framework/data/fixtures/api_fixtures.py")
 HANDLERS = Path("framework/data/entities/system_entities/handlers_info")
 MODELS = Path("framework/data/models")
 METHODS = {"get", "post", "put", "delete", "patch", "head", "options", "trace"}
-MODEL_METHODS = {"get", "post", "put", "delete", "patch"}
 
 
 def generate_method_name(uri):
@@ -73,9 +72,12 @@ def generate_api_client(document):
             if function in names:
                 raise ValueError(f"Duplicate method {function} at {route}")
             names.add(function)
+            step_title = f"{method.upper()} {route}".replace("{", "{{").replace(
+                "}", "}}"
+            )
             source += [
                 "",
-                f"    @allure.step({f'{method.upper()} {route}'!r})",
+                f"    @allure.step({step_title!r})",
                 f"    def {function}(self, headers: dict, **kwargs):",
                 f"        return self.request({method!r}, {route!r}, headers=headers, **kwargs)",
             ]
@@ -108,47 +110,53 @@ def {fixture_name}(service_url):
     _format(changed)
 
 
-def _metadata(item, model_module):
+def _json_schema(content):
+    for media, definition in content.items():
+        media_type = media.partition(";")[0].strip().lower()
+        if media_type in {"application/json", "text/json"} or media_type.endswith(
+            "+json"
+        ):
+            schema = definition.get("schema")
+            if schema is not None:
+                return schema
+    return None
+
+
+def _schema_expression(schema, model_module):
+    if ref := schema.get("$ref"):
+        return f"{model_module}.{ref.rsplit('/', 1)[-1]}"
+    if schema.get("type") == "array" and (ref := schema.get("items", {}).get("$ref")):
+        item = f"{model_module}.{ref.rsplit('/', 1)[-1]}"
+        constraints = {
+            key: value for key, value in schema.items() if key not in {"type", "items"}
+        }
+        array = f"TypeAdapter(list[{item}]).json_schema()"
+        if constraints:
+            array = f"{{**{array}, **{constraints!r}}}"
+        return array
+    return repr(schema)
+
+
+def _metadata(path_parameters, operation, model_module):
     responses = {}
-    request_model = None
-    has_missing_request = False
-    query = {}
-    for method, operation in _operations(item):
-        for param in operation.get("parameters", []):
-            if param.get("in") == "query":
-                query[param["name"]] = param.get("required", False)
-        if method not in MODEL_METHODS:
+    query = {
+        param["name"]: param.get("required", False)
+        for param in [*path_parameters, *operation.get("parameters", [])]
+        if param.get("in") == "query"
+    }
+    request_schema = _json_schema(operation.get("requestBody", {}).get("content", {}))
+    ref = request_schema.get("$ref") if request_schema else None
+    request = f"{model_module}.{ref.rsplit('/', 1)[-1]}" if ref else "None"
+    for status, response in operation.get("responses", {}).items():
+        if not str(status).isdigit():
             continue
-        schema = (
-            operation.get("requestBody", {})
-            .get("content", {})
-            .get("application/json", {})
-            .get("schema", {})
-        )
-        ref = schema.get("$ref")
-        if not ref:
-            has_missing_request = True
-        elif not has_missing_request:
-            request_model = ref.rsplit("/", 1)[-1]
-        for status, response in operation.get("responses", {}).items():
-            if not str(status).isdigit():
-                continue
-            for media in response.get("content", {}).values():
-                ref = media.get("schema", {}).get("$ref")
-                if ref:
-                    responses[int(status)] = ref.rsplit("/", 1)[-1]
+        schema = _json_schema(response.get("content", {}))
+        if schema is not None:
+            responses[int(status)] = _schema_expression(schema, model_module)
     expression = (
         "{"
-        + ", ".join(
-            f"{status}: {model_module}.{responses[status]}"
-            for status in sorted(responses)
-        )
+        + ", ".join(f"{status}: {responses[status]}" for status in sorted(responses))
         + "}"
-    )
-    request = (
-        f"{model_module}.{request_model}"
-        if request_model and not has_missing_request
-        else "None"
     )
     return expression, request, query
 
@@ -186,24 +194,27 @@ def _parameter_model(document, location, class_name, normalize):
 def generate_handlers_entities(document):
     name = generate_api_client_name(document)
     module = f"{name}_model"
-    source = [
-        "from emerald2.handler_info import HandlerInfo",
-        f"from framework.data.models.{name}_models import {module}",
-        "",
-    ]
+    handlers = []
     placeholders = ["# Define request model instances for project scenarios here.", ""]
     for route, item in document["paths"].items():
-        responses, request, query = _metadata(item, module)
-        for method, _ in _operations(item):
+        for method, operation in _operations(item):
+            responses, request, query = _metadata(
+                item.get("parameters", []), operation, module
+            )
             function = f"{method}_{generate_method_name(route)}"
-            source.append(
+            handlers.append(
                 f"{function} = HandlerInfo(path={route!r}, response_models={responses}, "
                 f"request_model={request}, query_params={query!r})"
             )
             if method != "get":
                 placeholders += [f"# region test_{function}", "# endregion", ""]
+    imports = ["from emerald2.handler_info import HandlerInfo"]
+    if any(f"{module}." in line for line in handlers):
+        imports.append(f"from framework.data.models.{name}_models import {module}")
+    if any("TypeAdapter(" in line for line in handlers):
+        imports.insert(0, "from pydantic import TypeAdapter")
     file = HANDLERS / f"{name}_handlers_info.py"
-    _write(file, "\n".join(source) + "\n")
+    _write(file, "\n".join([*imports, "", *handlers]) + "\n")
     model_dir = MODELS / f"{name}_models"
     _write(
         model_dir / f"{name}_request_models.py", "\n".join(placeholders), preserve=True
@@ -241,6 +252,9 @@ def generate_smoke_tests(document, need_tags=False):
             function = f"{method}_{generate_method_name(route)}"
             file = directory / f"test_{function}.py"
             class_name = _pascal(route.removeprefix("/").split("/"))
+            path_params = {
+                key: f"your {key}" for key in re.findall(r"\{([^{}]+)\}", route)
+            }
             source = f"""import allure
 import pytest
 import requests
@@ -253,13 +267,16 @@ from framework.data.entities.system_entities.handlers_info.{name}_handlers_info 
 class Test{class_name}:
     @pytest.mark.skip
     @pytest.mark.smoke
-    @pytest.mark.parametrize("store, request_model, headers",
-                             [("your target host", "your request model", "headers")])
+    @pytest.mark.parametrize("path_params, request_model, headers",
+                             [({path_params!r}, None, {{}})])
     @allure.title({f"[AUTOMATED_ONLY][API] Smoke test for {method.upper()} {route}"!r})
-    def test_{function}_success_response(self, {name}_api_client, store, request_model, headers):
-        response = {name}_api_client.{function}(headers=headers, data=request_model)
+    def test_{function}_success_response(self, {name}_api_client, path_params, request_model, headers):
+        response = {name}_api_client.{function}(
+            headers=headers, data=request_model, path_params=path_params
+        )
         check.check_status_code(response=response, expected_status_code=requests.codes.ok)
-        check.check_json_schema(response=response, schema={function}.response_model_200)
+        if {function}.response_model_200 is not None:
+            check.check_json_schema(response=response, schema={function}.response_model_200)
 """
             if _write(file, source, preserve=True):
                 _format([file])
