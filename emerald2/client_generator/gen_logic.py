@@ -72,14 +72,12 @@ def generate_api_client(document):
             if function in names:
                 raise ValueError(f"Duplicate method {function} at {route}")
             names.add(function)
-            step_title = f"{method.upper()} {route}".replace("{", "{{").replace(
-                "}", "}}"
-            )
+            step_title = f"{method.upper()} {route}"
             source += [
                 "",
-                f"    @allure.step({step_title!r})",
                 f"    def {function}(self, headers: dict, **kwargs):",
-                f"        return self.request({method!r}, {route!r}, headers=headers, **kwargs)",
+                f"        with allure.step({step_title!r}):",
+                f"            return self.request({method!r}, {route!r}, headers=headers, **kwargs)",
             ]
     _write(file, "\n".join(source) + "\n")
     fixture_name = f"{name}_api_client"

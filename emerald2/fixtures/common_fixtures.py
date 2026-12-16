@@ -1,6 +1,9 @@
 from urllib.parse import urlsplit
 
 import pytest
+from allure_commons import plugin_manager
+
+from emerald2.reporting.redaction import AllureRedaction, redaction
 
 
 def pytest_addoption(parser):
@@ -9,6 +12,11 @@ def pytest_addoption(parser):
 
 def pytest_configure(config):
     config.option.disable_test_id_escaping_and_forfeit_all_rights_to_community_support = True
+    config.add_cleanup(redaction.reset)
+    if config.getoption("allure_report_dir", default=None):
+        plugin = AllureRedaction()
+        plugin_manager.register(plugin)
+        config.add_cleanup(lambda: plugin_manager.unregister(plugin))
 
 
 @pytest.fixture(scope="session")

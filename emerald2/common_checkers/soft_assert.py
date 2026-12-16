@@ -1,5 +1,7 @@
 from inspect import currentframe
 
+from emerald2.reporting.redaction import redaction
+
 
 class SoftAssert:
     def __init__(self):
@@ -7,7 +9,8 @@ class SoftAssert:
 
     def add_exception(self, message=None):
         caller = currentframe().f_back
-        self.errors.append(f"{caller.f_code.co_filename}:{caller.f_lineno}: {message}")
+        details = f"{caller.f_code.co_filename}:{caller.f_lineno}: {message}"
+        self.errors.append(redaction.text(details))
 
     def soft_assert(
         self, checker_function, common_arguments, argument_for_loop=None, message=None
@@ -30,7 +33,8 @@ class SoftAssert:
     def report_exceptions(self):
         if self.errors:
             details = "\n".join(
-                f"{index}. {error}" for index, error in enumerate(self.errors, 1)
+                f"{index}. {redaction.text(error)}"
+                for index, error in enumerate(self.errors, 1)
             )
             raise AssertionError(
                 f"Failed assertions count: [{len(self.errors)}]\n{details}"
